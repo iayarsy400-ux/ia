@@ -61,4 +61,119 @@ final class SuperIAYarsyTests: XCTestCase {
         XCTAssertFalse(manager.configure(apiKey: "   "))
         XCTAssertFalse(manager.isConfigured)
     }
+
+    func testGoogleAIConfigurationRejectsEmptyKeyAndInvalidModel() {
+        XCTAssertThrowsError(try GoogleAIConfiguration(apiKey: "   ")) { error in
+            XCTAssertEqual(error as? GoogleAIError, .missingAPIKey)
+        }
+
+        XCTAssertThrowsError(try GoogleAIConfiguration(apiKey: "test-key", model: "bad/model")) { error in
+            XCTAssertEqual(error as? GoogleAIError, .invalidModel("bad/model"))
+        }
+    }
+
+    func testGoogleAIConfigurationReadsEnvironmentAndRedactsKey() throws {
+        let config = try GoogleAIConfiguration.fromEnvironment(["GEMINI_API_KEY": "  AQ.example-placeholder  "])
+        XCTAssertEqual(config.apiKey, "AQ.example-placeholder")
+        XCTAssertEqual(config.provider, .aiStudio)
+        XCTAssertFalse(config.description.contains("AQ.example-placeholder"))
+        XCTAssertTrue(config.description.contains("[REDACTED]"))
+    }
+
+    func testGoogleAIClientBuildsAIStudioAndVertexExpressRequests() throws {
+        let aiStudioConfig = try GoogleAIConfiguration(
+            apiKey: "AQ.example-placeholder",
+            provider: .aiStudio,
+            model: "gemini-3.5-flash-lite"
+        )
+        let aiStudioClient = GoogleAIClient(configuration: aiStudioConfig)
+        let aiStudioRequest = try aiStudioClient.makeGenerateContentRequest(
+            prompt: "  Hola Gemini  ",
+            systemInstruction: "Responde breve"
+        )
+
+        XCTAssertEqual(
+            aiStudioRequest.url?.absoluteString,
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        )
+        XCTAssertEqual(aiStudioRequest.httpMethod, "POST")
+        XCTAssertEqual(aiStudioRequest.value(forHTTPHeaderField: "x-goog-api-key"), "AQ.example-placeholder")
+        XCTAssertNil(aiStudioRequest.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(aiStudioRequest.value(forHTTPHeaderField: "Content-Type"), "application/json")
+
+        let vertexConfig = try GoogleAIConfiguration(
+            apiKey: "AQ.example-placeholder",
+            provider: .vertexExpress,
+            model: "gemini-3.8-flash"
+        )
+        let vertexRequest = try GoogleAIClient(configuration: vertexConfig).makeGenerateContentRequest(prompt: "Hola")
+        XCTAssertEqual(
+            vertexRequest.url?.absoluteString,
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:generateContent"
+        )
+        XCTAssertEqual(vertexRequest.value(forHTTPHeaderField: "x-goog-api-key"), "AQ.example-placeholder")
+    }
+
+    func testGoogleAIClientDecodesResponseAndHandlesErrors() async throws {
+        let config = try GoogleAIConfiguration(apiKey: "test-placeholder-key")
+        let successJSON = Data(#"{"candidates":[{"content":{"parts":[{"text":"Hola "},{"text":"mundo"}]}}]}"#.utf8)
+
+        let successClient = GoogleAIClient(configuration: config) { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return (successJSON, response)
+        }
+
+        let text = try await successClient.generateText(prompt: "Di hola mundo")
+        XCTAssertEqual(text, "Hola mundo")
+
+        let errorJSON = Data(#"{"error":{"message":"API key invalid"}}"#.utf8)
+        let errorClient = GoogleAIClient(configuration: config) { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return (errorJSON, response)
+        }
+
+        do {
+            _ = try await errorClient.generateText(prompt: "Di hola")
+            XCTFail("Se esperaba un error HTTP 401")
+        } catch let error as GoogleAIError {
+            XCTAssertEqual(error, .httpError(statusCode: 401, message: "API key invalid"))
+        }
+    }
+
+    func testGoogleAIClientRejectsEmptyPromptAndEmptyCandidates() async throws {
+        let config = try GoogleAIConfiguration(apiKey: "test-placeholder-key")
+        let emptyClient = GoogleAIClient(configuration: config) { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return (Data(#"{"candidates":[]}"#.utf8), response)
+        }
+
+        do {
+            _ = try await emptyClient.generateText(prompt: "   ")
+            XCTFail("Se esperaba emptyPrompt")
+        } catch let error as GoogleAIError {
+            XCTAssertEqual(error, .emptyPrompt)
+        }
+
+        do {
+            _ = try await emptyClient.generateText(prompt: "Hola")
+            XCTFail("Se esperaba emptyContent")
+        } catch let error as GoogleAIError {
+            XCTAssertEqual(error, .emptyContent)
+        }
+    }
 }
