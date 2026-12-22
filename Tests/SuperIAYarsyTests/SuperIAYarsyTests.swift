@@ -176,4 +176,99 @@ final class SuperIAYarsyTests: XCTestCase {
             XCTAssertEqual(error, .emptyContent)
         }
     }
+
+    @MainActor
+    func testAppFeatureSummarizeTasks() async {
+        let initialTask = TaskItem(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+            description: "Preparar presentación"
+        )
+        let store = TestStore(initialState: AppFeature.State(tasks: [initialTask])) {
+            AppFeature()
+        } withDependencies: {
+            $0.googleAI = GoogleAIDependency { _, _ in
+                "Prioridad 1: Preparar presentación"
+            }
+        }
+
+        await store.send(.summarizeTasks) {
+            $0.isLoadingAI = true
+        }
+
+        await store.receive(.aiSummaryResponse("Prioridad 1: Preparar presentación")) {
+            $0.isLoadingAI = false
+            $0.aiResponse = "Prioridad 1: Preparar presentación"
+        }
+
+        await store.send(.clearAIMessage) {
+            $0.aiResponse = nil
+        }
+    }
+
+    @MainActor
+    func testAppFeatureSuggestTasksParsesAndAppendsItems() async {
+        let store = TestStore(initialState: AppFeature.State()) {
+            AppFeature()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.googleAI = GoogleAIDependency { _, _ in
+                "1. Definir objetivo\n- Investigar opciones\n• Hacer plan"
+            }
+        }
+
+        await store.send(.suggestTasks("Lanzar app")) {
+            $0.isLoadingAI = true
+        }
+
+        let expectedSuggestions = ["Definir objetivo", "Investigar opciones", "Hacer plan"]
+        await store.receive(.suggestedTasksResponse(expectedSuggestions)) {
+            $0.isLoadingAI = false
+            $0.tasks = [
+                TaskItem(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!, description: "Definir objetivo"),
+                TaskItem(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, description: "Investigar opciones"),
+                TaskItem(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, description: "Hacer plan")
+            ]
+            $0.aiResponse = "Se agregaron 3 tareas sugeridas por Gemini."
+        }
+    }
+
+    @MainActor
+    func testAppFeatureHandlesAIError() async {
+        let task = TaskItem(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+            description: "Revisar correo"
+        )
+        let store = TestStore(initialState: AppFeature.State(tasks: [task])) {
+            AppFeature()
+        } withDependencies: {
+            $0.googleAI = GoogleAIDependency { _, _ in
+                throw GoogleAIError.missingAPIKey
+            }
+        }
+
+        await store.send(.summarizeTasks) {
+            $0.isLoadingAI = true
+        }
+
+        await store.receive(.aiRequestFailed(GoogleAIError.missingAPIKey.localizedDescription)) {
+            $0.isLoadingAI = false
+            $0.aiErrorMessage = GoogleAIError.missingAPIKey.localizedDescription
+        }
+    }
+
+    func testParseTaskSuggestionsStripsBulletsAndNumbering() {
+        let raw = """
+        - Primera tarea
+        * Segunda tarea
+        • Tercera tarea
+        1. Cuarta tarea
+        2) Quinta tarea
+
+           
+        """
+        XCTAssertEqual(
+            AppFeature.parseTaskSuggestions(from: raw),
+            ["Primera tarea", "Segunda tarea", "Tercera tarea", "Cuarta tarea", "Quinta tarea"]
+        )
+    }
 }

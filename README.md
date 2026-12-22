@@ -29,8 +29,13 @@ Paquete de Swift para iOS (SwiftUI + TCA + URLRouting + SwiftyBeaver + Superwall
 ## Uso de la API de Google AI (Gemini)
 `GoogleAIClient` soporta tanto **Google AI Studio** (`.aiStudio`, `generativelanguage.googleapis.com`) como **Vertex AI en modo Express** (`.vertexExpress`, `aiplatform.googleapis.com`) o un **proxy propio** (`.custom(baseURL:)`), enviando la clave mediante la cabecera `x-goog-api-key` (compatible con las claves `AQ.`).
 
+### Integrado en la app (`AppFeature` + `ContentView`)
+`AppFeature` incluye la dependencia inyectable `@Dependency(\.googleAI)` (`GoogleAIDependency`) conectada a la pantalla de tareas:
+- **Resumir con IA:** envía tu lista actual de tareas a Gemini y muestra un resumen con sugerencia de prioridad.
+- **Sugerir con IA:** toma la meta que escribas en el campo de texto, pide 3 tareas accionables a Gemini y las agrega automáticamente a tu lista.
+
 ```swift
-// Lee la clave desde la variable de entorno GEMINI_API_KEY
+// Uso directo opcional (lee la clave desde la variable de entorno GEMINI_API_KEY)
 let client = try GoogleAIClient.fromEnvironment()
 let response = try await client.generateText(
     prompt: "Resume mis tareas pendientes",
@@ -41,6 +46,7 @@ let response = try await client.generateText(
 > **Seguridad:** Nunca guardes ni subas claves reales de Google AI en el repositorio. Para desarrollo en Xcode, configura `GEMINI_API_KEY` en el esquema de ejecución (*Edit Scheme → Run → Arguments → Environment Variables*) o en un archivo local ignorado por `.gitignore` (`Secrets.xcconfig` / `.env`). En producción para iOS, usa un backend proxy o autenticación segura en lugar de incrustar la clave dentro del binario de la app.
 
 ## Cambios y correcciones aplicadas
+- **Integración en `AppFeature` y `ContentView`:** Se añadió `GoogleAIDependency` (`@Dependency(\.googleAI)`) y los botones **Resumir con IA** y **Sugerir con IA**, con indicador de carga y mensajes de respuesta/error descartables.
 - **Cliente Google AI (Gemini):** Se añadió `GoogleAIClient.swift` usando `Foundation` (sin dependencias extra), con `GoogleAIConfiguration.fromEnvironment()`, redacción automática de la clave en logs (`[REDACTED]`), soporte para `.aiStudio` / `.vertexExpress` / `.custom(baseURL:)` y cabecera `x-goog-api-key` compatible con claves `AQ.`.
 - **Estructura SwiftPM:** Los archivos se movieron a `Sources/SuperIAYarsy/` y se añadió `Tests/SuperIAYarsyTests/`.
 - **Conflicto de `Task` resuelto:** Se eliminó la definición duplicada de `struct Task` en `Logging.swift` y se renombró a `TaskItem` (`Identifiable`, `Equatable`, `Hashable`, `Sendable`) para evitar chocar con `_Concurrency.Task`.
