@@ -1,0 +1,12 @@
+# Swift Package Manager & Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+*.moved-aside
+*.xcuserstate
+
+# macOS
+.DS_Store
