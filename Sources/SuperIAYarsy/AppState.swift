@@ -62,6 +62,7 @@ public struct AppFeature {
         case removeTask(TaskItem.ID)
         case summarizeTasks
         case suggestTasks(String)
+        case runAICommand(String)
         case aiSummaryResponse(String)
         case suggestedTasksResponse([String])
         case aiRequestFailed(String)
@@ -134,6 +135,39 @@ public struct AppFeature {
                         let text = try await googleAI.generateText(prompt, systemInstruction)
                         let suggestions = Self.parseTaskSuggestions(from: text)
                         await send(.suggestedTasksResponse(suggestions))
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        await send(.aiRequestFailed(error.localizedDescription))
+                    }
+                }
+
+            case let .runAICommand(command):
+                let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    state.aiErrorMessage = "Escribe una orden para enviar a IA Yarsy."
+                    state.aiResponse = nil
+                    return .none
+                }
+
+                let context: String
+                if state.tasks.isEmpty {
+                    context = "Sin tareas registradas actualmente."
+                } else {
+                    context = "Tareas actuales:\n" + state.tasks.map { "- \($0.description)" }.joined(separator: "\n")
+                }
+
+                let prompt = "\(context)\n\nOrden del usuario: \(trimmed)"
+                let systemInstruction = "Eres IA Yarsy, el orquestador multi-agente de productividad. Responde en español de forma clara y breve."
+
+                state.isLoadingAI = true
+                state.aiResponse = nil
+                state.aiErrorMessage = nil
+
+                return .run { send in
+                    do {
+                        let text = try await googleAI.generateText(prompt, systemInstruction)
+                        await send(.aiSummaryResponse(text))
                     } catch is CancellationError {
                         return
                     } catch {

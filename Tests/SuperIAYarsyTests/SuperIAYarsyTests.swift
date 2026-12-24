@@ -271,4 +271,59 @@ final class SuperIAYarsyTests: XCTestCase {
             ["Primera tarea", "Segunda tarea", "Tercera tarea", "Cuarta tarea", "Quinta tarea"]
         )
     }
+
+    func testAppRouterMatchesHUD() throws {
+        XCTAssertEqual(try appRouter.match(path: "/hud"), .hud)
+    }
+
+    func testMultiAgentCatalogCoversAllNodesAndRoutes() {
+        for nodeID in MultiAgentNodeID.allCases {
+            let info = MultiAgentCatalog.info(for: nodeID)
+            XCTAssertEqual(info.id, nodeID)
+            XCTAssertFalse(info.name.isEmpty)
+            XCTAssertFalse(info.description.isEmpty)
+        }
+
+        let mcpRoute = MultiAgentCatalog.pickRoute(for: "Ejecutar herramienta MCP", voiceEnabled: false)
+        XCTAssertEqual(mcpRoute.label, "MCP Externo")
+        XCTAssertEqual(mcpRoute.steps, [.chat, .orchestrator, .agentEx, .mcpServer])
+
+        let voiceGeminiRoute = MultiAgentCatalog.pickRoute(for: "Resumir mis tareas", voiceEnabled: true)
+        XCTAssertEqual(voiceGeminiRoute.label, "Agente Z → Gemini")
+        XCTAssertEqual(voiceGeminiRoute.steps.first, .voice)
+        XCTAssertEqual(voiceGeminiRoute.steps.last, .toolWeb)
+
+        let sqlRoute = MultiAgentCatalog.pickRoute(for: "Consultar datos SQL CRM")
+        XCTAssertEqual(sqlRoute.label, "Agente X → SQL")
+
+        let autoRoute = MultiAgentCatalog.pickRoute(for: "Automatizar flujo de reporte")
+        XCTAssertEqual(autoRoute.label, "Agente Y → Flujo")
+
+        let docsRoute = MultiAgentCatalog.pickRoute(for: "Revisar políticas y SOPs")
+        XCTAssertEqual(docsRoute.label, "Agente Z → Docs")
+    }
+
+    @MainActor
+    func testAppFeatureRunAICommandIncludesTasksContext() async {
+        let task = TaskItem(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+            description: "Enviar cotización"
+        )
+        let store = TestStore(initialState: AppFeature.State(tasks: [task])) {
+            AppFeature()
+        } withDependencies: {
+            $0.googleAI = GoogleAIDependency { prompt, _ in
+                prompt.contains("Enviar cotización") ? "Ruta completada" : "Falta contexto"
+            }
+        }
+
+        await store.send(.runAICommand("Resumir pendientes")) {
+            $0.isLoadingAI = true
+        }
+
+        await store.receive(.aiSummaryResponse("Ruta completada")) {
+            $0.isLoadingAI = false
+            $0.aiResponse = "Ruta completada"
+        }
+    }
 }
