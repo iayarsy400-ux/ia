@@ -4,6 +4,7 @@ import URLRouting
 public enum AppRoute: Equatable, Hashable, Sendable {
     case home
     case task(UUID)
+    case hud
 }
 
 public struct AppRouter: ParserPrinter {
@@ -19,6 +20,9 @@ public struct AppRouter: ParserPrinter {
                     "tasks"
                     UUID.parser()
                 }
+            }
+            Route(.case(AppRoute.hud)) {
+                Path { "hud" }
             }
         }
     }

@@ -17,10 +17,15 @@ public struct MainView: View {
         WithPerceptionTracking {
             NavigationStack(path: $path) {
                 VStack(spacing: 16) {
+                    Button("Abrir HUD Multi-Agente") {
+                        path.append(.hud)
+                    }
+                    .buttonStyle(.borderedProminent)
+
                     Button("Ir a Home") {
                         path.append(.home)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
 
                     Button("Ver Tarea") {
                         let taskID = store.tasks.first?.id ?? UUID()
@@ -36,6 +41,8 @@ public struct MainView: View {
                         ContentView(store: store)
                     case let .task(id):
                         TaskDetailView(task: store.tasks[id: id], fallbackID: id)
+                    case .hud:
+                        MultiAgentHUDView(store: store)
                     }
                 }
                 .onOpenURL { url in

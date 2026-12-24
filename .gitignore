@@ -10,3 +10,9 @@ xcuserdata/
 
 # macOS
 .DS_Store
+
+# Secretos / configuración local (no subir claves reales al repositorio)
+.env
+.env.*
+Secrets.xcconfig
+*.xcconfig.local
